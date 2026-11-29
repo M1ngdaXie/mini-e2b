@@ -30,6 +30,7 @@ const (
 	bootTimeout     = 10 * time.Second
 	snapshotTimeout = 60 * time.Second
 	stateTimeout    = 5 * time.Second
+	defaultTTL      = 300
 )
 
 var globalIndex = 0
@@ -52,6 +53,7 @@ type Server struct {
 }
 type CreateVmReq struct {
 	SnapshotId string `json:"snapshot_id"`
+	TTL        int    `json:"ttl"`
 }
 
 func NewServer(addr string, handler http.Handler, cfg config.Config, poolNumber int) *Server {
@@ -122,6 +124,9 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if req.TTL <= 0 {
+		req.TTL = defaultTTL
+	}
 	vmstart := time.Now()
 	index, err := s.pool.Acquire()
 	if err != nil {
@@ -150,7 +155,19 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 			}
 			log.Printf("Index release sucess index : %d", index)
 		}()
-		<-vm.Done()
+		ttltimer := time.NewTimer(time.Duration(req.TTL) * time.Second)
+		defer ttltimer.Stop()
+		select {
+		case <-vm.Done():
+
+		case <-ttltimer.C:
+			vm.Stop()
+			if err != nil {
+				log.Printf("Error stopping VM: %v", err)
+			}
+			<-vm.Done()
+			log.Printf("vm successfully closed after %d s\n", req.TTL)
+		}
 		err := vm.ExitErr()
 		if err != nil {
 			log.Printf("Exit error from handleCreateVm: %v", err)
