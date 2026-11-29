@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/M1ngdaXie/mini-e2b/internal/api"
 	"github.com/M1ngdaXie/mini-e2b/internal/config"
 	"github.com/M1ngdaXie/mini-e2b/internal/fc"
 	"github.com/M1ngdaXie/mini-e2b/internal/network"
@@ -35,13 +36,6 @@ const (
 
 var globalIndex = 0
 
-type ListResponse struct {
-	Id    string `json:"id"`
-	State string `json:"state"`
-}
-type CreateResponse struct {
-	Id string `json:"id"`
-}
 type Server struct {
 	Addr       string
 	Handler    http.Handler
@@ -50,10 +44,6 @@ type Server struct {
 	wg         *sync.WaitGroup
 	cfg        config.Config
 	pool       *network.Pool
-}
-type CreateVmReq struct {
-	SnapshotId string `json:"snapshot_id"`
-	TTL        int    `json:"ttl"`
 }
 
 func NewServer(addr string, handler http.Handler, cfg config.Config, poolNumber int) *Server {
@@ -105,9 +95,9 @@ func (s *Server) Start() error {
 func (s *Server) handleListVms(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	vms := s.vms.List()
-	resp := make([]ListResponse, 0, len(vms))
+	resp := make([]api.ListResponse, 0, len(vms))
 	for _, vm := range vms {
-		resp = append(resp, ListResponse{
+		resp = append(resp, api.ListResponse{
 			Id:    vm.SandboxID,
 			State: "Starting",
 		})
@@ -119,7 +109,7 @@ func (s *Server) handleListVms(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	var req CreateVmReq
+	var req api.CreateVmReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -219,7 +209,7 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 	}
 	s.vms.Add(vm)
 
-	resp := CreateResponse{
+	resp := api.CreateResponse{
 		Id: vm.SandboxID,
 	}
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
