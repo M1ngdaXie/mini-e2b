@@ -98,8 +98,9 @@ func (s *Server) handleListVms(w http.ResponseWriter, r *http.Request) {
 	resp := make([]api.ListResponse, 0, len(vms))
 	for _, vm := range vms {
 		resp = append(resp, api.ListResponse{
-			Id:    vm.SandboxID,
-			State: "Starting",
+			Id:         vm.SandboxID,
+			IP:         vm.IP,
+			ExpireTime: vm.ExpiresAt,
 		})
 	}
 	w.WriteHeader(http.StatusCreated)
@@ -119,6 +120,7 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 	}
 	vmstart := time.Now()
 	index, err := s.pool.Acquire()
+	ttl := time.Duration(req.TTL) * time.Second
 	if err != nil {
 		if errors.Is(err, network.ErrPoolEmpty) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -128,7 +130,6 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vm, err := fc.NewVM(s.cfg, index)
-
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -149,23 +150,15 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 		defer ttltimer.Stop()
 		select {
 		case <-vm.Done():
-
-		case <-ttltimer.C:
-			vm.Stop()
+			err := vm.ExitErr()
 			if err != nil {
-				log.Printf("Error stopping VM: %v", err)
+				log.Printf("Exit error from handleCreateVm: %v", err)
 			}
-			<-vm.Done()
-			log.Printf("vm successfully closed after %d s\n", req.TTL)
-		}
-		err := vm.ExitErr()
-		if err != nil {
-			log.Printf("Exit error from handleCreateVm: %v", err)
-		}
-		log.Printf("HandleCreateVm started the stoping process")
-		cleanupErr := vm.Cleanup()
-		if cleanupErr != nil {
-			log.Printf("Error stopping VM : %v", cleanupErr)
+			log.Printf("HandleCreateVm started the stoping process")
+			cleanupErr := vm.Cleanup()
+			if cleanupErr != nil {
+				log.Printf("Error stopping VM : %v", cleanupErr)
+			}
 		}
 		s.vms.Remove(vm.SandboxID)
 	}()
@@ -207,6 +200,11 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 		elapsed := time.Since(bootvm)
 		log.Printf("It takes %v to boot a vm", elapsed)
 	}
+	vm.ExpiresAt = time.Now().Add(ttl)
+	time.AfterFunc(ttl, func() {
+		log.Printf("vm %s ttl expired after %v", vm.SandboxID, ttl)
+		vm.Stop()
+	})
 	s.vms.Add(vm)
 
 	resp := api.CreateResponse{
