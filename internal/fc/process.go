@@ -3,7 +3,7 @@ package fc
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +43,7 @@ type VM struct {
 	Iface_id        string
 	IP              string
 	exitErr         error
+	ExpiresAt       time.Time
 }
 
 func NewVM(cfg config.Config, index int) (*VM, error) {
@@ -368,12 +369,12 @@ func (v *VM) ExitErr() error {
 func NewID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
+	return hex.EncodeToString(b)[:10]
 }
 
 func (v *VM) Cleanup() error {
 	err := os.Remove(v.SockPath)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("Error remove sock path : %v", err)
 		return err
 	}
