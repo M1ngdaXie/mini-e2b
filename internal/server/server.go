@@ -146,15 +146,13 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 			}
 			log.Printf("Index release sucess index : %d", index)
 		}()
-		ttltimer := time.NewTimer(time.Duration(req.TTL) * time.Second)
-		defer ttltimer.Stop()
 		select {
 		case <-vm.Done():
 			err := vm.ExitErr()
 			if err != nil {
 				log.Printf("Exit error from handleCreateVm: %v", err)
 			}
-			log.Printf("HandleCreateVm started the stoping process")
+			log.Printf("vm %s exited, cleaning up", vm.SandboxID)
 			cleanupErr := vm.Cleanup()
 			if cleanupErr != nil {
 				log.Printf("Error stopping VM : %v", cleanupErr)
@@ -230,7 +228,6 @@ func (s *Server) handleDeleteVm(w http.ResponseWriter, r *http.Request) {
 	}
 	//wait for Close channel to be closed, then remove the VM from the store
 	<-vm.Done()
-	s.vms.Remove(id)
 	w.Write([]byte("VM is Really gone"))
 }
 

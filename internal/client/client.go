@@ -77,3 +77,16 @@ func (c *Client) List(ctx context.Context) ([]api.ListResponse, error) {
 	}
 	return out, nil
 }
+func (c *Client) Delete(ctx context.Context, id string) error {
+	delurl := "/vms/" + id
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseUrl+delurl, nil)
+	if err != nil {
+		return fmt.Errorf("error delete request : %w", err)
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return fmt.Errorf("delete response : %w", err)
+	}
+	defer resp.Body.Close()
+	return nil
+}
