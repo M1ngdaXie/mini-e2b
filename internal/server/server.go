@@ -153,12 +153,12 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 				log.Printf("Exit error from handleCreateVm: %v", err)
 			}
 			log.Printf("vm %s exited, cleaning up", vm.SandboxID)
+			s.vms.Remove(vm.SandboxID)
 			cleanupErr := vm.Cleanup()
 			if cleanupErr != nil {
 				log.Printf("Error stopping VM : %v", cleanupErr)
 			}
 		}
-		s.vms.Remove(vm.SandboxID)
 	}()
 	if req.SnapshotId != "" {
 		id := req.SnapshotId

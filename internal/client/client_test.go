@@ -71,3 +71,37 @@ func TestListVms(t *testing.T) {
 		t.Fatalf("wrong method want %s, got %s", http.MethodGet, gotmethod)
 	}
 }
+
+func TestResolve(t *testing.T) {
+	fakeserver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"id":"abc111"},{"id":"abc222"},{"id":"def333"}]`))
+	}))
+	defer fakeserver.Close()
+	client := New(fakeserver.URL)
+	tests := []struct {
+		name    string
+		prefix  string
+		want    string
+		wantErr bool
+	}{
+		{"unique prefix", "def", "def333", false}, // 只匹配 1 个 → 成功
+		{"full id", "abc111", "abc111", false},    // 完整 id 也是前缀 → 成功
+		{"ambiguous", "abc", "", true},            // 匹配 2 个 → 报错
+		{"no match", "xyz", "", true},             // 匹配 0 个 → 报错
+		{"empty", "", "", true},                   // 空串匹配全部 → 应该报错
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := client.Resolve(context.Background(), tt.prefix)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/M1ngdaXie/mini-e2b/internal/api"
 )
@@ -89,4 +91,29 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 	}
 	defer resp.Body.Close()
 	return nil
+}
+func (c *Client) Resolve(ctx context.Context, prefix string) (string, error) {
+	if prefix == "" {
+		return "", errors.New("prefix can't be empty")
+	}
+	candidates, err := c.List(ctx)
+	if err != nil {
+		return "", fmt.Errorf("listing sandbox : %w", err)
+	}
+	list := []string{}
+	for _, candidate := range candidates {
+		if strings.HasPrefix(candidate.Id, prefix) {
+			list = append(list, candidate.Id)
+		}
+	}
+	n := len(list)
+	if n == 0 {
+		return "", fmt.Errorf("no sandbox matches %s", prefix)
+	} else if n == 1 {
+		return list[0], nil
+	} else if n > 1 {
+		multi := fmt.Sprintf("%s is ambiguous there are ids like %s", prefix, strings.Join(list, ", "))
+		return "", errors.New(multi)
+	}
+	return "", nil
 }

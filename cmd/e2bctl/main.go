@@ -33,7 +33,7 @@ func main() {
 		defer cancel()
 		id, err := client.Create(ctx, *ttl)
 		if err != nil {
-			fmt.Printf("create sandbox : %v", err)
+			fatalf("create sandbox : %v", err)
 		}
 		fmt.Println(id)
 	case "ls":
@@ -41,7 +41,7 @@ func main() {
 		defer cancel()
 		sandboxs, err := client.List(ctx)
 		if err != nil {
-			fmt.Printf("listing sandbox : %v\n", err)
+			fatalf("listing sandbox : %v\n", err)
 		}
 		if len(sandboxs) == 0 {
 			fmt.Println("No sandboxes found.")
@@ -62,38 +62,60 @@ func main() {
 			defer cancel()
 			sandboxs, err := client.List(ctx)
 			if err != nil {
-				fmt.Printf("listing sandbox : %v\n", err)
+				fatalf("listing sandbox : %v\n", err)
 			}
 			if len(sandboxs) == 0 {
 				fmt.Println("No sandboxes to delete.")
 				return
 			}
+			failed := false
 			for _, sbx := range sandboxs {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				err := client.Delete(ctx, sbx.Id)
 				if err != nil {
-					fmt.Printf("delete vm %v", err)
+					fmt.Fprintf(os.Stderr, "resolve %q: %v\n", sbx.Id, err)
+					failed = true
+					continue
 				}
+				fmt.Println(sbx.Id)
+			}
+			if failed {
+				os.Exit(1)
 			}
 		} else {
 			ids := delCmd.Args()
 			if len(ids) == 0 {
-				fmt.Println("请指定要删除的 ID，或用 --all 删除全部")
-				os.Exit(1)
+				fatalf("请指定要删除的 ID，或用 --all 删除全部")
 			}
+			failed := false
 			for _, id := range ids {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				err := client.Delete(ctx, id)
+				full, err := client.Resolve(ctx, id)
 				if err != nil {
-					fmt.Printf("delete vm %v", err)
+					fmt.Fprintf(os.Stderr, "e2bctl: resolve %q: %v\n", id, err)
+					failed = true
+					continue
 				}
+				if err := client.Delete(ctx, full); err != nil {
+					fmt.Fprintf(os.Stderr, "delete %s: %v\n", full, err)
+					failed = true
+					continue
+				}
+				fmt.Println(full)
+			}
+			if failed {
+				os.Exit(1)
 			}
 		}
-		fmt.Println("DELETE OK")
+
 	default:
-		fmt.Printf("未知子命令: %s\n", args[0])
-		os.Exit(1)
+		fatalf("未知子命令: %s\n", args[0])
 	}
+}
+
+func fatalf(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "e2bctl: "+format+"\n", a...)
+	os.Exit(1)
 }
