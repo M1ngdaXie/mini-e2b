@@ -48,9 +48,9 @@ func main() {
 			return
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "ID\tIP\tEXPIRES IN\t")
+		fmt.Fprintln(w, "ID\tIP\tSTATE\tEXPIRES IN\t")
 		for _, sb := range sandboxs {
-			fmt.Fprintf(w, "%s\t%s\t%v\t\n", sb.Id, sb.IP, time.Until(sb.ExpireTime).Round(time.Second))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%v\t\n", sb.Id, sb.IP, sb.State, time.Until(sb.ExpireTime).Round(time.Second))
 		}
 		w.Flush()
 	case "rm":

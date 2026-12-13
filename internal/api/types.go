@@ -6,8 +6,7 @@ type ListResponse struct {
 	Id         string    `json:"id"`
 	IP         string    `json:"ip"`
 	ExpireTime time.Time `json:"exp"`
-	// State string `json:"state"`
-
+	State      string    `json:"state"`
 }
 type CreateResponse struct {
 	Id string `json:"id"`

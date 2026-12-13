@@ -18,8 +18,8 @@ type machine_config struct {
 type action struct {
 	ActionType string `json:"action_type"`
 }
-type State struct {
-	State string `json:"state"`
+type VmState struct {
+	VmState string `json:"state"`
 }
 
 type SnapshotCreateReq struct {

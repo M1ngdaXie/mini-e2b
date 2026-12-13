@@ -65,6 +65,9 @@ func NewServer(addr string, handler http.Handler, cfg config.Config, poolNumber 
 		if !ok {
 			return "", false
 		}
+		if vm.State() != fc.StateRunning {
+			return "", false
+		}
 		return vm.IP, true
 	})
 	if err != nil {
@@ -101,6 +104,7 @@ func (s *Server) handleListVms(w http.ResponseWriter, r *http.Request) {
 			Id:         vm.SandboxID,
 			IP:         vm.IP,
 			ExpireTime: vm.ExpiresAt,
+			State:      string(vm.State()),
 		})
 	}
 	w.WriteHeader(http.StatusCreated)
@@ -153,11 +157,11 @@ func (s *Server) handleCreateVm(w http.ResponseWriter, r *http.Request) {
 				log.Printf("Exit error from handleCreateVm: %v", err)
 			}
 			log.Printf("vm %s exited, cleaning up", vm.SandboxID)
-			s.vms.Remove(vm.SandboxID)
 			cleanupErr := vm.Cleanup()
 			if cleanupErr != nil {
 				log.Printf("Error stopping VM : %v", cleanupErr)
 			}
+			s.vms.Remove(vm.SandboxID)
 		}
 	}()
 	if req.SnapshotId != "" {
@@ -221,8 +225,9 @@ func (s *Server) handleDeleteVm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("HandleDeleteVm started the stoping process")
+
 	err := vm.Stop()
-	if err != nil {
+	if err != nil && !errors.Is(err, fc.ErrAlreadyStopping) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

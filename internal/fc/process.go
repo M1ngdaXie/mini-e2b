@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,7 +28,17 @@ const (
 	MemoryMibKey    = 256
 )
 
-var homeDir string
+var (
+	homeDir            string
+	ErrAlreadyStopping = errors.New("vm is already stopping")
+)
+
+const (
+	StateRunning  State = "running"
+	StateStopping State = "stopping"
+)
+
+type State string
 
 type VM struct {
 	Cmd             *exec.Cmd
@@ -44,6 +55,8 @@ type VM struct {
 	IP              string
 	exitErr         error
 	ExpiresAt       time.Time
+	state           State
+	mu              sync.Mutex
 }
 
 func NewVM(cfg config.Config, index int) (*VM, error) {
@@ -102,12 +115,16 @@ func NewVM(cfg config.Config, index int) (*VM, error) {
 		Iface_id:        "my_network0",
 		done:            done,
 		exitErr:         nil,
+		state:           "",
 	}
 	go func() {
 		err := cmd.Wait()
 		v.exitErr = err
 		stdoutFile.Close()
 		stderrFile.Close()
+		v.mu.Lock()
+		v.state = StateStopping
+		v.mu.Unlock()
 		close(done)
 	}()
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -240,11 +257,22 @@ func (v *VM) Boot(ctx context.Context, cfg config.Config) error {
 	if err != nil || code != 204 {
 		return fmt.Errorf("Error set action : %d, body : %s", code, string(body))
 	}
+	if !v.transition("", StateRunning) {
+		log.Printf("change state failed from %s to %s", "", StateRunning)
+		return errors.New("vm exited during boot")
+	}
 	log.Printf("Machine started successfully code : %v, hdr : %v", code, hdr)
 	return nil
 }
 
 func (v *VM) Stop() error {
+	v.mu.Lock()
+	if v.state == StateStopping {
+		v.mu.Unlock()
+		return ErrAlreadyStopping
+	}
+	v.state = StateStopping
+	v.mu.Unlock()
 	if v.Cmd != nil {
 		err := v.Cmd.Process.Signal(syscall.SIGKILL)
 		if errors.Is(err, os.ErrProcessDone) {
@@ -260,8 +288,8 @@ func (v *VM) Stop() error {
 	return nil
 }
 func (v *VM) PauseVm(ctx context.Context) error {
-	state := &State{State: "Paused"}
-	b, err := json.Marshal(state)
+	vmstate := &VmState{VmState: "Paused"}
+	b, err := json.Marshal(vmstate)
 	if err != nil {
 		log.Printf("Error marshal state : %v", err)
 		return err
@@ -278,8 +306,8 @@ func (v *VM) PauseVm(ctx context.Context) error {
 	return nil
 }
 func (v *VM) ResumeVm(ctx context.Context) error {
-	state := &State{State: "Resumed"}
-	b, err := json.Marshal(state)
+	vmstate := &VmState{VmState: "Resumed"}
+	b, err := json.Marshal(vmstate)
 	if err != nil {
 		log.Printf("Error marshal state : %v", err)
 		return err
@@ -356,6 +384,7 @@ func (v *VM) LoadSnapshot(ctx context.Context, id string) error {
 	if err != nil || code != 204 {
 		return fmt.Errorf("Error Load Snapshot : %d, body : %s", code, string(body))
 	}
+	v.transition("", StateRunning)
 	log.Printf("Snapshot loaded successfully code : %v, hdr : %v, body : %s", code, headers, string(body))
 	return nil
 }
@@ -384,4 +413,23 @@ func (v *VM) Cleanup() error {
 		return err
 	}
 	return nil
+}
+func (v *VM) State() State {
+	var state State
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	state = v.state
+	return state
+}
+func (vm *VM) transition(from, to State) bool {
+	var state State
+	vm.mu.Lock()
+	state = vm.state
+	if state != from {
+		vm.mu.Unlock()
+		return false
+	}
+	vm.state = to
+	vm.mu.Unlock()
+	return true
 }
